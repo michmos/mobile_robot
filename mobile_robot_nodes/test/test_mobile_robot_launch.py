@@ -55,6 +55,7 @@ def test_defaults_keep_robot_behavior(launch_module):
         'use_foxglove': 'true',
         'slam': 'off',
         'map_path': '',
+        'nav': 'false',
         'use_sim_time': 'false',
     }
 
