@@ -280,7 +280,7 @@ def test_robot_launch_slam_mapping_limits_controller_velocity(robot_launch):
     context, actions = run(robot_launch, slam='mapping')
     parameters = controller_parameters(context, actions)
 
-    assert parameters['linear.x.max_velocity'] == pytest.approx(0.15)
+    assert parameters['linear.x.max_velocity'] == pytest.approx(0.10)
     assert parameters['angular.z.max_velocity'] == pytest.approx(0.4)
 
 
