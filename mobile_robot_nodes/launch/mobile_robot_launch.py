@@ -67,11 +67,12 @@ def launch_setup(context):
 
     controller_parameters = [robot_description, controller_manager_config,
                              kinematics_config]
-    if LaunchConfiguration('slam').perform(context) == 'mapping':
+    slam_mode = LaunchConfiguration('slam').perform(context)
+    if slam_mode != 'off':
         # lower velocity limits, slam_toolbox doesn't deskew scans
         controller_parameters.append(os.path.join(
             get_package_share_directory('mobile_robot'),
-            'config', 'controller_slam_mapping.yaml'))
+            'config', f'controller_slam_{slam_mode}.yaml'))
 
     twist_mux_config = os.path.join(
         get_package_share_directory('mobile_robot'),

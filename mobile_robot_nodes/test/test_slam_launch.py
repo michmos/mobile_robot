@@ -262,7 +262,7 @@ def test_robot_launch_unknown_slam_mode_is_rejected(robot_launch):
         run(robot_launch, slam='on')
 
 
-# mobile_robot_launch.py velocity limits in mapping mode
+# mobile_robot_launch.py velocity limits in the slam modes
 
 VELOCITY_LIMITS = ('linear.x.max_velocity', 'angular.z.max_velocity')
 
@@ -304,10 +304,18 @@ def test_robot_launch_slam_mapping_limits_controller_velocity(robot_launch):
     assert parameters['angular.z.max_velocity'] == pytest.approx(0.4)
 
 
-@pytest.mark.parametrize('slam', ['off', 'localization'])
-def test_robot_launch_slam_without_mapping_keeps_velocity_unlimited(
-        robot_launch, slam):
-    context, actions = run(robot_launch, slam=slam)
+def test_robot_launch_slam_localization_limits_controller_velocity(
+        robot_launch):
+    context, actions = run(robot_launch, slam='localization')
+    parameters = controller_parameters(context, actions)
+
+    # values are tuned on the robot, so only their presence is checked
+    for key in VELOCITY_LIMITS:
+        assert parameters[key] > 0
+
+
+def test_robot_launch_slam_off_keeps_velocity_unlimited(robot_launch):
+    context, actions = run(robot_launch, slam='off')
     parameters = controller_parameters(context, actions)
 
     assert not [k for k in VELOCITY_LIMITS if k in parameters]
