@@ -16,7 +16,6 @@ LAUNCH_FILE = os.path.join(PACKAGE_DIR, 'launch', 'mobile_robot_launch.py')
 
 @pytest.fixture
 def launch_module(tmp_path, monkeypatch):
-    monkeypatch.delenv('MAP_DIR', raising=False)
     spec = importlib.util.spec_from_file_location('mobile_robot_launch',
                                                   LAUNCH_FILE)
     module = importlib.util.module_from_spec(spec)
@@ -55,8 +54,7 @@ def test_defaults_keep_robot_behavior(launch_module):
         'use_lidar': 'true',
         'use_foxglove': 'true',
         'slam': 'off',
-        'map': '',
-        'map_dir': '~/maps',
+        'map_path': '',
         'use_sim_time': 'false',
     }
 
