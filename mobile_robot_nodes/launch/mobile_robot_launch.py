@@ -37,8 +37,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'map',
             default_value='',
-            description='Map name for slam: saved to (mapping) or loaded '
-                        'from (localization)'),
+            description='Map name for slam: folder it is saved to '
+                        '(mapping) or loaded from (localization)'),
         DeclareLaunchArgument(
             'map_dir',
             default_value=EnvironmentVariable(

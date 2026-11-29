@@ -142,6 +142,27 @@ def test_mapping_with_map_name_still_starts_a_new_map(slam_launch, tmp_path):
         node_parameters(context, slam_node(actions))[1]
 
 
+def node_cwd(context, node):
+    cwd = node.process_description._Executable__cwd
+    return None if cwd is None else perform_substitutions(context, cwd)
+
+
+def test_mapping_with_map_name_runs_slam_toolbox_in_map_folder(
+        slam_launch, tmp_path):
+    # the RViz panel's relative file names then land in the map folder
+    context, actions = run(slam_launch, mode='mapping', map='kitchen',
+                           map_dir=str(tmp_path))
+
+    assert node_cwd(context, slam_node(actions)) == str(tmp_path / 'kitchen')
+    assert (tmp_path / 'kitchen').is_dir()
+
+
+def test_mapping_without_map_name_keeps_cwd(slam_launch):
+    context, actions = run(slam_launch, mode='mapping')
+
+    assert node_cwd(context, slam_node(actions)) is None
+
+
 def test_localization_loads_pose_graph_of_map(slam_launch, tmp_path):
     make_map(tmp_path, 'kitchen')
 

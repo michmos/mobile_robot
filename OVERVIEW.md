@@ -43,7 +43,7 @@ The controllers are started by a single `spawner` (`joint_state_broadcaster`, th
 
 ## SLAM (slam_toolbox)
 `mobile_robot_nodes/launch/slam_launch.py` starts slam_toolbox (lifecycle node `slam_toolbox`, configured and activated by the launch). It consumes `/scan` (frame `lidar`) and the `odom -> base_link` tf from `mobile_robot_controller` and publishes `map -> odom` and `/map`. `mobile_robot_launch.py slam:=<mode>` includes it; it also runs on its own, e.g. on the laptop next to `mobile_robot_launch.py slam:=off` on the Pi (same frames and topics, the clocks must be in sync, see #65).
-- `mode:=mapping` (default): `async_slam_toolbox_node` with `config/slam_mapping.yaml`.
+- `mode:=mapping` (default): `async_slam_toolbox_node` with `config/slam_mapping.yaml`. With `map:=<name>` the launch creates `<map_dir>/<name>/` and runs slam_toolbox in it, so file names typed into the RViz slam_toolbox panel ("Serialize Map", "Save Map") are relative to the map folder: save with `<name>` in both fields. Without `map:=` they are relative to the directory the launch was started in.
 - `mode:=localization map:=<name>`: `localization_slam_toolbox_node` with `config/slam_localization.yaml` and `map_file_name` = `<map_dir>/<name>/<name>`. The launch fails if `<name>.posegraph` is missing.
 - `map_dir` (default `$MAP_DIR`, else `~/maps`): a map `<name>` lives in `<map_dir>/<name>/`: `<name>.posegraph` + `<name>.data` (pose graph, for localization or to continue mapping) and `<name>.pgm` + `<name>.yaml` (occupancy grid for nav2's map_server).
 - The configs only list values that differ from slam_toolbox's defaults or are pinned, each with its reason (`base_frame: base_link`, `max_laser_range: 5.0` for the XV-11, nodes every 0.2 m / 0.2 rad, `/map` every 5 s, `map -> odom` at 20 Hz). `test_smoke.py` checks that both files agree on frames, resolution and range.
@@ -55,7 +55,7 @@ The controllers are started by a single `spawner` (`joint_state_broadcaster`, th
 1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=mapping map:=<name>` (on the robot, after `sudo systemctl stop mobile_robot`), RViz with `slam.rviz` on the laptop.
 2. Drive slowly with the joystick, turn slowly (scan matching follows the 5 Hz lidar), keep walls in view. The controller caps the speed at 0.15 m/s / 0.4 rad/s in this mode, so the stick saturates before full deflection.
 3. Close loops: come back to where you started and through rooms you already mapped, so slam_toolbox can correct the drift. Check in RViz that walls are not doubled.
-4. Save while slam_toolbox still runs: `ros2 run mobile_robot save_map <name>`.
+4. Save while slam_toolbox still runs: `ros2 run mobile_robot save_map <name>`, or in the RViz slam_toolbox panel type `<name>` next to "Serialize Map" and "Save Map" and press both.
 
 ### Localization in a saved map
 1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=localization map:=<name>`.

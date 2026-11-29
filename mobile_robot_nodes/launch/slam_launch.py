@@ -28,7 +28,7 @@ def generate_launch_description():
             'map',
             default_value='',
             description='Map name: loaded in localization mode (required), '
-                        'in mapping mode only used for the save hint'),
+                        'in mapping mode the folder the map is saved to'),
         DeclareLaunchArgument(
             'map_dir',
             default_value=EnvironmentVariable(
@@ -55,6 +55,8 @@ def launch_setup(context):
                           'config', config_name)
     parameters = [config, {'use_sim_time': use_sim_time}]
     actions = []
+    # slam_toolbox resolves relative file names (RViz panel) against it
+    cwd = None
 
     if mode == 'localization':
         if not map_name:
@@ -67,10 +69,16 @@ def launch_setup(context):
         parameters.append({'map_file_name': base_path})
     elif map_name:
         # validates the name before the user has driven the whole map
-        map_base_path(map_name, map_dir)
+        cwd = os.path.dirname(map_base_path(map_name, map_dir))
+        os.makedirs(cwd, exist_ok=True)
         actions.append(LogInfo(
             msg=f'save the map with: ros2 run mobile_robot save_map '
-                f'{map_name} --map-dir {map_dir}'))
+                f'{map_name} --map-dir {map_dir}, or in the RViz '
+                f"slam_toolbox panel with the name '{map_name}'"))
+    else:
+        actions.append(LogInfo(
+            msg='no map:=<name> given, the RViz slam_toolbox panel saves '
+                'to the directory the launch was started in'))
 
     actions.append(LifecycleNode(
         package='slam_toolbox',
@@ -80,5 +88,6 @@ def launch_setup(context):
         parameters=parameters,
         autostart=True,
         output='screen',
+        cwd=cwd,
     ))
     return actions
