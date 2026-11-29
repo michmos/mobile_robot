@@ -32,7 +32,7 @@ The defaults are the robot setup; a dev machine (no ESP32, lidar or foxglove) ru
 - `use_mock_hardware` (default `false`) — passed to the xacro description: `true` replaces `MobileRobotHardware` (`/dev/esp32`) with `mock_components/GenericSystem` from `hardware_interface`. It runs with `calculate_dynamics`, so the commanded wheel velocity is integrated into the position state and odometry moves.
 - `use_lidar` (default `true`) — start `xv_11_driver` on `/dev/ttyAMA0`, with `stamp_mid_scan`: slam_toolbox places a whole scan at its stamp, and a rotation takes ~0.2 s, so the first-ray stamp misplaces scans while turning (#85).
 - `use_foxglove` (default `true`) — start `foxglove_bridge`.
-- `slam` (default `off`, or `mapping` / `localization`) — include `slam_launch.py` with `mode:=<slam>`, see "SLAM" below. `map`, `map_dir` and `use_sim_time` are passed through to it. `mapping` also loads `config/controller_slam_mapping.yaml` after `controller_manager.yaml`, which lowers the controller's velocity limits to 0.15 m/s / 0.4 rad/s (to be confirmed on the robot): slam_toolbox doesn't deskew a scan, so turning during the ~0.2 s rotation misplaces its late rays (#87).
+- `slam` (default `off`, or `mapping` / `localization`) — include `slam_launch.py` with `mode:=<slam>`, see "SLAM" below. `map_path` and `use_sim_time` are passed through to it. `mapping` also loads `config/controller_slam_mapping.yaml` after `controller_manager.yaml`, which lowers the controller's velocity limits to 0.15 m/s / 0.4 rad/s (to be confirmed on the robot): slam_toolbox doesn't deskew a scan, so turning during the ~0.2 s rotation misplaces its late rays (#87).
 
 The controllers are started by a single `spawner` (`joint_state_broadcaster`, then `mobile_robot_controller`) with `--service-call-timeout 5.0`. Don't split it into one spawner per controller: spawners run one after the other (shared lock file), and each one's first service call can lose its response and wait for the timeout, so the stalls add up (#52).
 
@@ -44,21 +44,21 @@ The controllers are started by a single `spawner` (`joint_state_broadcaster`, th
 ## SLAM (slam_toolbox)
 `mobile_robot_nodes/launch/slam_launch.py` starts slam_toolbox (lifecycle node `slam_toolbox`, configured and activated by the launch). It consumes `/scan` (frame `lidar`) and the `odom -> base_link` tf from `mobile_robot_controller` and publishes `map -> odom` and `/map`. `mobile_robot_launch.py slam:=<mode>` includes it; it also runs on its own, e.g. on the laptop next to `mobile_robot_launch.py slam:=off` on the Pi (same frames and topics, the clocks must be in sync, see #65).
 - `mode:=mapping` (default): `async_slam_toolbox_node` with `config/slam_mapping.yaml`.
-- `mode:=localization map:=<name>`: `localization_slam_toolbox_node` with `config/slam_localization.yaml` and `map_file_name` = `<map_dir>/<name>/<name>`. The launch fails if `<name>.posegraph` is missing.
-- `map_dir` (default `$MAP_DIR`, else `~/maps`): a map `<name>` lives in `<map_dir>/<name>/`: `<name>.posegraph` + `<name>.data` (pose graph, for localization or to continue mapping) and `<name>.pgm` + `<name>.yaml` (occupancy grid for nav2's map_server).
+- `mode:=localization map_path:=<path>/<name>.posegraph`: `localization_slam_toolbox_node` with `config/slam_localization.yaml` and `map_file_name` = `<path>/<name>` (slam_toolbox loads `<name>.posegraph` + `<name>.data`). A relative `map_path` resolves against the directory the launch was started in, `~` is expanded. The launch fails if the file is missing or isn't a `.posegraph`; `map_path` in mapping mode fails too, mapping always starts a new map.
+- A saved map is `<name>.posegraph` + `<name>.data` (pose graph, for localization) and `<name>.pgm` + `<name>.yaml` (occupancy grid for nav2's map_server). `save_map` puts them into `<map dir>/<name>/` (map dir `--map-dir`, else `$MAP_DIR`, else `~/maps`); the RViz slam_toolbox panel ("Serialize Map", "Save Map") writes them wherever the name typed there points, relative to slam_toolbox's working directory (the launch directory).
 - The configs only list values that differ from slam_toolbox's defaults or are pinned, each with its reason (`base_frame: base_link`, `max_laser_range: 5.0` for the XV-11, nodes every 0.2 m / 0.2 rad, `/map` every 5 s, `map -> odom` at 20 Hz). `test_smoke.py` checks that both files agree on frames, resolution and range.
-- `ros2 run mobile_robot save_map <name> [--map-dir DIR]` (`mobile_robot/save_map.py`) calls `/slam_toolbox/serialize_map` and `/slam_toolbox/save_map` (which runs nav2's `map_saver_cli`). slam_toolbox writes the files, so run it on the machine slam_toolbox runs on.
+- `ros2 run mobile_robot save_map <name> [--map-dir DIR]` (`mobile_robot/save_map.py`) calls `/slam_toolbox/serialize_map` and `/slam_toolbox/save_map` (which runs nav2's `map_saver_cli`) and logs the `map_path` to localize in it. slam_toolbox writes the files, so run it on the machine slam_toolbox runs on.
 - RViz: `rviz2 -d $(ros2 pkg prefix mobile_robot)/share/mobile_robot/config/slam.rviz` (fixed frame `map`; Map, LaserScan, TF, RobotModel, the slam_toolbox panel and the "2D Pose Estimate" tool).
 - Tests: `test_slam_launch.py` (launch arguments of both launch files and the mapping velocity limits, no node started), `test_map_storage.py` (map paths, `save_map` arguments), `test_slam.launch.py` (`slam_launch.py mode:=mapping` with a fake XV-11 `/scan` and static tf: `map -> odom`, `/map` and `save_map`).
 
 ### Mapping a room
-1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=mapping map:=<name>` (on the robot, after `sudo systemctl stop mobile_robot`), RViz with `slam.rviz` on the laptop.
+1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=mapping` (on the robot, after `sudo systemctl stop mobile_robot`), RViz with `slam.rviz` on the laptop.
 2. Drive slowly with the joystick, turn slowly (scan matching follows the 5 Hz lidar), keep walls in view. The controller caps the speed at 0.15 m/s / 0.4 rad/s in this mode, so the stick saturates before full deflection.
 3. Close loops: come back to where you started and through rooms you already mapped, so slam_toolbox can correct the drift. Check in RViz that walls are not doubled.
-4. Save while slam_toolbox still runs: `ros2 run mobile_robot save_map <name>`.
+4. Save while slam_toolbox still runs: `ros2 run mobile_robot save_map <name>`, or type the same name next to "Serialize Map" and "Save Map" in the RViz slam_toolbox panel and press both.
 
 ### Localization in a saved map
-1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=localization map:=<name>`.
+1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=localization map_path:=<path>/<name>.posegraph` (`~/maps/<name>/<name>.posegraph` for a `save_map` map).
 2. slam_toolbox starts at the map origin, i.e. where mapping started. If the robot is elsewhere, set its pose in RViz with "2D Pose Estimate" (publishes `/initialpose`) and drive a bit until the scan lines up with the map.
 
 ## Serial protocol (pi ↔ ESP32)

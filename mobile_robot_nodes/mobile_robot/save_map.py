@@ -11,7 +11,8 @@ import argparse
 import os
 import sys
 
-from mobile_robot.map_storage import default_map_dir, map_base_path
+from mobile_robot.map_storage import (default_map_dir, map_base_path,
+                                      POSE_GRAPH_SUFFIX)
 import rclpy
 from slam_toolbox.srv import SaveMap, SerializePoseGraph
 from std_msgs.msg import String
@@ -81,7 +82,9 @@ def main(argv=None):
     try:
         ok = save(node, base_path)
         if ok:
-            node.get_logger().info(f'saved map to {base_path}.*')
+            node.get_logger().info(
+                f'saved map to {base_path}.*, localize in it with '
+                f'slam:=localization map_path:={base_path}{POSE_GRAPH_SUFFIX}')
         return 0 if ok else 1
     finally:
         node.destroy_node()

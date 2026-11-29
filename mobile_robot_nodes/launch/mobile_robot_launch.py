@@ -6,10 +6,8 @@ from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             OpaqueFunction, Shutdown)
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import (EnvironmentVariable, EqualsSubstitution,
-                                  LaunchConfiguration)
+from launch.substitutions import EqualsSubstitution, LaunchConfiguration
 from launch_ros.actions import Node
-from mobile_robot.map_storage import DEFAULT_MAP_DIR, MAP_DIR_ENV
 from mobile_robot.urdf_kinematics import write_kinematics_params
 import xacro
 
@@ -35,16 +33,11 @@ def generate_launch_description():
             choices=['off', 'mapping', 'localization'],
             description='Start slam_toolbox (slam_launch.py) in this mode'),
         DeclareLaunchArgument(
-            'map',
+            'map_path',
             default_value='',
-            description='Map name for slam: saved to (mapping) or loaded '
-                        'from (localization)'),
-        DeclareLaunchArgument(
-            'map_dir',
-            default_value=EnvironmentVariable(
-                MAP_DIR_ENV, default_value=DEFAULT_MAP_DIR),
-            description=f'Directory holding the maps, '
-                        f'${MAP_DIR_ENV} or {DEFAULT_MAP_DIR} by default'),
+            description='Pose graph file (<name>.posegraph) for '
+                        'slam:=localization, relative to the directory the '
+                        'launch was started in'),
         DeclareLaunchArgument(
             'use_sim_time',
             default_value='false',
@@ -153,8 +146,7 @@ def launch_setup(context):
             PythonLaunchDescriptionSource(slam_launch),
             launch_arguments={
                 'mode': LaunchConfiguration('slam'),
-                'map': LaunchConfiguration('map'),
-                'map_dir': LaunchConfiguration('map_dir'),
+                'map_path': LaunchConfiguration('map_path'),
                 'use_sim_time': LaunchConfiguration('use_sim_time'),
             }.items(),
             condition=UnlessCondition(

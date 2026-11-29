@@ -36,13 +36,11 @@ def load_module(name, monkeypatch):
 
 @pytest.fixture
 def slam_launch(monkeypatch):
-    monkeypatch.delenv('MAP_DIR', raising=False)
     return load_module('slam_launch.py', monkeypatch)
 
 
 @pytest.fixture
 def robot_launch(tmp_path, monkeypatch):
-    monkeypatch.delenv('MAP_DIR', raising=False)
     # the launch file writes the kinematics params to the system temp dir
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
     return load_module('mobile_robot_launch.py', monkeypatch)
@@ -95,11 +93,13 @@ def node_name(node):
     return node._Node__node_name
 
 
-def make_map(map_dir, name):
-    folder = map_dir / name
-    folder.mkdir(parents=True)
-    (folder / f'{name}.posegraph').write_text('')
+def make_map(folder, name):
+    """Pose graph files of map <name> in folder, returns the .posegraph."""
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / f'{name}.data').write_text('')
+    pose_graph = folder / f'{name}.posegraph'
+    pose_graph.write_text('')
+    return pose_graph
 
 
 # slam_launch.py
@@ -107,16 +107,9 @@ def make_map(map_dir, name):
 def test_slam_launch_defaults(slam_launch):
     assert declared_defaults(slam_launch) == {
         'mode': 'mapping',
-        'map': '',
-        'map_dir': '~/maps',
+        'map_path': '',
         'use_sim_time': 'false',
     }
-
-
-def test_slam_launch_map_dir_defaults_to_env(slam_launch, monkeypatch):
-    monkeypatch.setenv('MAP_DIR', '/data/maps')
-
-    assert declared_defaults(slam_launch)['map_dir'] == '/data/maps'
 
 
 def test_mapping_starts_async_node_with_mapping_config(slam_launch):
@@ -132,21 +125,19 @@ def test_mapping_starts_async_node_with_mapping_config(slam_launch):
     assert 'map_file_name' not in values
 
 
-def test_mapping_with_map_name_still_starts_a_new_map(slam_launch, tmp_path):
-    make_map(tmp_path, 'kitchen')
+def test_mapping_with_map_path_fails(slam_launch, tmp_path):
+    # mapping always starts a new map, a given map would be ignored
+    pose_graph = make_map(tmp_path, 'kitchen')
 
-    context, actions = run(slam_launch, mode='mapping', map='kitchen',
-                           map_dir=str(tmp_path))
-
-    assert 'map_file_name' not in \
-        node_parameters(context, slam_node(actions))[1]
+    with pytest.raises(RuntimeError, match='only used'):
+        run(slam_launch, mode='mapping', map_path=str(pose_graph))
 
 
 def test_localization_loads_pose_graph_of_map(slam_launch, tmp_path):
-    make_map(tmp_path, 'kitchen')
+    pose_graph = make_map(tmp_path / 'kitchen', 'kitchen')
 
-    context, actions = run(slam_launch, mode='localization', map='kitchen',
-                           map_dir=str(tmp_path))
+    context, actions = run(slam_launch, mode='localization',
+                           map_path=str(pose_graph))
     node = slam_node(actions)
     files, values = node_parameters(context, node)
 
@@ -156,13 +147,39 @@ def test_localization_loads_pose_graph_of_map(slam_launch, tmp_path):
     assert values['map_file_name'] == str(tmp_path / 'kitchen' / 'kitchen')
 
 
+def test_localization_resolves_relative_map_path_against_launch_cwd(
+        slam_launch, tmp_path, monkeypatch):
+    # where the RViz panel saves a bare file name
+    make_map(tmp_path, 'kitchen')
+    monkeypatch.chdir(tmp_path)
+
+    context, actions = run(slam_launch, mode='localization',
+                           map_path='kitchen.posegraph')
+
+    assert node_parameters(context, slam_node(actions))[1][
+        'map_file_name'] == str(tmp_path / 'kitchen')
+
+
+def test_localization_expands_home_in_map_path(slam_launch, tmp_path,
+                                               monkeypatch):
+    # `map_path:=~/...` is not expanded by the shell
+    monkeypatch.setenv('HOME', str(tmp_path))
+    make_map(tmp_path / 'maps', 'kitchen')
+
+    context, actions = run(slam_launch, mode='localization',
+                           map_path='~/maps/kitchen.posegraph')
+
+    assert node_parameters(context, slam_node(actions))[1][
+        'map_file_name'] == str(tmp_path / 'maps' / 'kitchen')
+
+
 @pytest.mark.parametrize('mode', ['mapping', 'localization'])
 def test_slam_node_is_activated_by_the_launch(slam_launch, tmp_path, mode):
     # slam_toolbox is a lifecycle node and does nothing until active
-    make_map(tmp_path, 'kitchen')
+    pose_graph = make_map(tmp_path, 'kitchen')
+    map_path = str(pose_graph) if mode == 'localization' else ''
 
-    _, actions = run(slam_launch, mode=mode, map='kitchen',
-                     map_dir=str(tmp_path))
+    _, actions = run(slam_launch, mode=mode, map_path=map_path)
 
     assert slam_node(actions).node_autostart is True
 
@@ -175,20 +192,23 @@ def test_use_sim_time_is_passed_to_slam_toolbox(slam_launch):
 
 
 def test_localization_without_map_fails(slam_launch):
-    with pytest.raises(RuntimeError, match='map:='):
+    with pytest.raises(RuntimeError, match='map_path:='):
         run(slam_launch, mode='localization')
 
 
 def test_localization_with_missing_map_fails(slam_launch, tmp_path):
     with pytest.raises(RuntimeError, match='not found'):
-        run(slam_launch, mode='localization', map='kitchen',
-            map_dir=str(tmp_path))
+        run(slam_launch, mode='localization',
+            map_path=str(tmp_path / 'kitchen.posegraph'))
 
 
-def test_invalid_map_name_fails(slam_launch, tmp_path):
-    with pytest.raises(ValueError):
-        run(slam_launch, mode='mapping', map='../kitchen',
-            map_dir=str(tmp_path))
+@pytest.mark.parametrize('name', ['kitchen', 'kitchen.data', 'kitchen.pgm'])
+def test_localization_with_other_file_than_pose_graph_fails(
+        slam_launch, tmp_path, name):
+    make_map(tmp_path, 'kitchen')
+
+    with pytest.raises(RuntimeError, match='.posegraph file'):
+        run(slam_launch, mode='localization', map_path=str(tmp_path / name))
 
 
 def test_unknown_mode_is_rejected(slam_launch):
@@ -205,10 +225,9 @@ def slam_includes(actions):
 def test_robot_launch_slam_defaults(robot_launch):
     defaults = declared_defaults(robot_launch)
 
-    assert {k: defaults[k] for k in ('slam', 'map', 'map_dir',
+    assert {k: defaults[k] for k in ('slam', 'map_path',
                                      'use_sim_time')} == {
-        'slam': 'off', 'map': '', 'map_dir': '~/maps',
-        'use_sim_time': 'false'}
+        'slam': 'off', 'map_path': '', 'use_sim_time': 'false'}
 
 
 def test_robot_launch_slam_off_starts_no_slam_toolbox(robot_launch):
@@ -221,8 +240,9 @@ def test_robot_launch_slam_off_starts_no_slam_toolbox(robot_launch):
 
 @pytest.mark.parametrize('slam', ['mapping', 'localization'])
 def test_robot_launch_slam_includes_slam_launch(robot_launch, slam):
-    context, actions = run(robot_launch, slam=slam, map='kitchen',
-                           map_dir='/data/maps', use_sim_time='true')
+    context, actions = run(robot_launch, slam=slam,
+                           map_path='/data/maps/kitchen.posegraph',
+                           use_sim_time='true')
     includes = slam_includes(actions)
 
     assert len(includes) == 1
@@ -233,7 +253,7 @@ def test_robot_launch_slam_includes_slam_launch(robot_launch, slam):
         os.path.join(PACKAGE_DIR, 'launch', 'slam_launch.py')
     assert {k: perform_substitutions(context, [v])
             for k, v in includes[0].launch_arguments} == {
-        'mode': slam, 'map': 'kitchen', 'map_dir': '/data/maps',
+        'mode': slam, 'map_path': '/data/maps/kitchen.posegraph',
         'use_sim_time': 'true'}
 
 
@@ -287,7 +307,7 @@ def test_robot_launch_slam_mapping_limits_controller_velocity(robot_launch):
 @pytest.mark.parametrize('slam', ['off', 'localization'])
 def test_robot_launch_slam_without_mapping_keeps_velocity_unlimited(
         robot_launch, slam):
-    context, actions = run(robot_launch, slam=slam, map='kitchen')
+    context, actions = run(robot_launch, slam=slam)
     parameters = controller_parameters(context, actions)
 
     assert not [k for k in VELOCITY_LIMITS if k in parameters]
