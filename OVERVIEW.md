@@ -54,7 +54,7 @@ The controllers are started by a single `spawner` (`joint_state_broadcaster`, th
 
 ### Mapping a room
 1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=mapping` (on the robot, after `sudo systemctl stop mobile_robot`), RViz with `mobile_robot.rviz` on the laptop.
-2. Drive slowly with the joystick, turn slowly (scan matching follows the 5 Hz lidar), keep walls in view. The controller caps the speed at 0.10 m/s / 0.4 rad/s in this mode, so the stick saturates before full deflection.
+2. Drive slowly with the joystick (hold LB), turn slowly (scan matching follows the 5 Hz lidar), keep walls in view. The controller caps the speed at 0.10 m/s / 0.4 rad/s in this mode, so the stick saturates before full deflection.
 3. Close loops: come back to where you started and through rooms you already mapped, so slam_toolbox can correct the drift. Check in RViz that walls are not doubled.
 4. Save while slam_toolbox still runs: `ros2 run mobile_robot save_map <name>`, or type the same name next to "Serialize Map" and "Save Map" in the RViz slam_toolbox panel and press both.
 
@@ -67,7 +67,7 @@ The controllers are started by a single `spawner` (`joint_state_broadcaster`, th
 Click a goal (or a list of waypoints) in RViz and the robot plans a path and drives there, avoiding what the lidar sees. Only config and launch work, no own nodes or plugins.
 - `mobile_robot_nodes/launch/nav2_launch.py` starts `controller_server`, `planner_server`, `behavior_server`, `bt_navigator`, `waypoint_follower` (separate processes, no composition) and one `lifecycle_manager_navigation` (autostart). Arguments: `use_sim_time`, `params_file` (default `config/nav2_params.yaml`). `mobile_robot_launch.py nav:=true` includes it; it also runs on its own on the laptop next to the robot launch (same as `slam_launch.py`; the clocks must be in sync, #65).
 - **Inputs:** `/map` and `map -> odom` from slam_toolbox (no AMCL, no map_server), `/odom` and `odom -> base_link` from `mobile_robot_controller`, `/scan` from `xv_11_driver`.
-- **Output:** `controller_server` and `behavior_server` publish `TwistStamped` on `/cmd_vel_nav` (remapped from `cmd_vel`), a twist_mux input with priority 10, below keyboard (90) and joystick (100): touching the joystick always overrides Nav2. twist_mux → `/cmd_vel` → `mobile_robot_controller`, which stays the only place that limits acceleration (no `velocity_smoother`).
+- **Output:** `controller_server` and `behavior_server` publish `TwistStamped` on `/cmd_vel_nav` (remapped from `cmd_vel`), a twist_mux input with priority 10, below keyboard (90) and joystick (100): holding LB (or RB for turbo) on the joystick overrides Nav2. On release teleop sends one zero twist, the robot stops and Nav2 continues after twist_mux's 0.5 s timeout. twist_mux → `/cmd_vel` → `mobile_robot_controller`, which stays the only place that limits acceleration (no `velocity_smoother`).
 - **Config** (`config/nav2_params.yaml`, only values that differ from Nav2's kilted defaults or are pinned, each with its reason):
   - Regulated Pure Pursuit at 20 Hz (period well below the controller's 0.5 s `cmd_vel_timeout`): 0.10 m/s, turns in place at 0.4 rad/s, `max_angular_accel` = the controller's 2.0 rad/s², forward only (it turns in place to face the path), collision detection on. Goal tolerance 0.10 m / 0.25 rad.
   - `PoseProgressChecker`: turning in place counts as progress too (the default `SimpleProgressChecker` aborts while RPP turns towards a path behind it); a goal aborts only if the robot neither moves 0.2 m nor turns 0.5 rad within 10 s.
@@ -84,7 +84,7 @@ Click a goal (or a list of waypoints) in RViz and the robot plans a path and dri
 ### Navigating in a saved map
 1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=localization map_path:=<path>/<name>.posegraph nav:=true`, RViz with `mobile_robot.rviz` on the laptop.
 2. Set the pose with "2D Pose Estimate" if the robot is not where mapping started, check that the scan lines up with the map.
-3. "Nav2 Goal" in RViz, or several poses in the "Navigation 2" panel's waypoint mode and "Start Waypoint Following". The joystick takes over at any time; release it and Nav2 continues.
+3. "Nav2 Goal" in RViz, or several poses in the "Navigation 2" panel's waypoint mode and "Start Waypoint Following". Holding LB (RB: turbo) on the joystick takes over at any time; release it and Nav2 continues after 0.5 s.
 
 ### Navigating while mapping
 1. `ros2 launch mobile_robot mobile_robot_launch.py slam:=mapping nav:=true`.

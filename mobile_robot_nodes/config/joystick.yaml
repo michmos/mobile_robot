@@ -25,5 +25,6 @@ teleop_node:
       yaw: 2.5
 
     # Button Mappings
-    require_enable_button: false
-    enable_turbo_button: 5 # `rb` on logitech gamepad
+    require_enable_button: true
+    enable_button: 4 # `lb` on logitech gamepad, hold to drive
+    enable_turbo_button: 5 # `rb` on logitech gamepad, also drives alone (turbo)

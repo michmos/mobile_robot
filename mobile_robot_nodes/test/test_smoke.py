@@ -341,6 +341,15 @@ def test_twist_mux_and_teleop_agree_on_stamped_twist():
     assert twist_mux['use_stamped'] == teleop['publish_stamped_twist']
 
 
+def test_joystick_requires_enable_button():
+    # Without one teleop publishes a zero twist on every autorepeated /joy,
+    # so the joystick input (priority 100) blocks Nav2 in twist_mux.
+    teleop = load_yaml('joystick.yaml')['teleop_node']['ros__parameters']
+
+    assert teleop['require_enable_button'] is True
+    assert 'enable_button' in teleop
+
+
 SLAM_CONFIGS = {'mapping': 'slam_mapping.yaml',
                 'localization': 'slam_localization.yaml'}
 # must agree between mapping and localization, a map is only usable with
