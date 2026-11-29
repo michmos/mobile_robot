@@ -1,0 +1,14 @@
+# mobile_robot_controller overrides for mobile_robot_launch.py
+# slam:=localization, loaded after controller_manager.yaml.
+# Skewed scans match the saved map badly and localization gets lost (#105),
+# see controller_slam_mapping.yaml. Looser than mapping since the map can't be
+# corrupted: linear skew is small (~6 cm per scan at 0.3 m/s), turning is
+# what misplaces far rays. Values to be confirmed on the robot.
+mobile_robot_controller:
+  ros__parameters:
+    linear:
+      x:
+        max_velocity: 0.3
+    angular:
+      z:
+        max_velocity: 0.6
