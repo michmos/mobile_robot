@@ -13,6 +13,8 @@ StartLimitBurst=5
 [Service]
 Type=simple
 User=mypi
+# writable cwd, the RViz slam_toolbox panel saves maps relative to it
+WorkingDirectory=~
 ExecStart=/home/mypi/start_robot.sh
 # ros2 launch exits with code 0 after a shutdown, so on-failure would not restart
 Restart=always
