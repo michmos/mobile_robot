@@ -115,14 +115,16 @@ def test_robot_launch_nav_defaults_to_false(robot_launch):
 
 @pytest.mark.parametrize('slam', ['off', 'mapping', 'localization'])
 def test_robot_launch_without_nav_starts_no_nav2(robot_launch, slam):
-    context, actions = run(robot_launch, slam=slam, map='kitchen')
+    context, actions = run(robot_launch, slam=slam,
+                           map_path='/data/maps/kitchen.posegraph')
 
     assert nav2_includes(context, actions) == []
 
 
 @pytest.mark.parametrize('slam', ['mapping', 'localization'])
 def test_robot_launch_nav_includes_nav2_launch(robot_launch, slam):
-    context, actions = run(robot_launch, slam=slam, map='kitchen',
+    context, actions = run(robot_launch, slam=slam,
+                           map_path='/data/maps/kitchen.posegraph',
                            nav='true', use_sim_time='true')
     includes = nav2_includes(context, actions)
 

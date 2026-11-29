@@ -8,7 +8,7 @@ Checks that every Nav2 server becomes active and that a NavigateToPose goal
 0.5 m ahead drives the robot there through /cmd_vel_nav and twist_mux.
 
 Takes ~20 s: Nav2 needs slam_toolbox's first map before its costmaps
-activate, and the drive takes ~5 s at 0.15 m/s.
+activate, and the drive takes ~5 s at 0.10 m/s.
 """
 
 import math
@@ -41,7 +41,7 @@ NAV2_SERVERS = ['controller_server', 'planner_server', 'behavior_server',
 # controllers, slam_toolbox's first map and the lifecycle bringup of all
 # Nav2 servers, on a loaded CI machine
 STARTUP_TIMEOUT = 90.0
-# 0.5 m at 0.15 m/s plus turning and replanning slack
+# 0.5 m at 0.10 m/s plus turning and replanning slack
 GOAL_TIMEOUT = 60.0
 GOAL_X = 0.5
 # xy_goal_tolerance in nav2_params.yaml plus slack for the final stop

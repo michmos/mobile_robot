@@ -475,9 +475,10 @@ def controller_params(override=None):
 
 NAV2_COSTMAPS = ['local_costmap/local_costmap',
                  'global_costmap/global_costmap']
-# Nav2 runs with slam:=mapping and slam:=localization; mapping lowers the
+# Nav2 runs with slam:=mapping and slam:=localization, both override the
 # controller's velocity limits
-CONTROLLER_MODES = [None, 'controller_slam_mapping.yaml']
+CONTROLLER_MODES = [None, 'controller_slam_mapping.yaml',
+                    'controller_slam_localization.yaml']
 
 
 def test_nav2_config_has_one_section_per_node():
