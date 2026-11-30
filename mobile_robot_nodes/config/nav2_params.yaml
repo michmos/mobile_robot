@@ -32,7 +32,12 @@ controller_server:
     # pinned, twist_mux has use_stamped: true
     enable_stamped_cmd_vel: true
 
-    goal_checker:
+    # the name the default behavior trees' GoalCheckerSelector asks for;
+    # controller_server's default list is [goal_checker]
+    goal_checker_plugins: [general_goal_checker]
+    general_goal_checker:
+      # required for ids other than the default goal_checker
+      plugin: nav2_controller::SimpleGoalChecker
       # a small robot in a room (default 0.25 m)
       xy_goal_tolerance: 0.10
 

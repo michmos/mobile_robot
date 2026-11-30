@@ -12,6 +12,8 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 
+from ament_index_python.packages import (get_package_share_directory,
+                                         PackageNotFoundError)
 from launch import LaunchContext, LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.utilities import perform_substitutions
@@ -584,6 +586,46 @@ def test_nav2_progress_checker_counts_slow_driving_and_turning():
         rpp['regulated_linear_scaling_min_speed'] < allowance / 2
     assert checker['required_movement_angle'] / \
         rpp['rotate_to_heading_angular_vel'] < allowance / 2
+
+
+# The behavior trees bt_navigator uses by default.
+NAV2_DEFAULT_BTS = ['navigate_to_pose_w_replanning_and_recovery.xml',
+                    'navigate_through_poses_w_replanning_and_recovery.xml']
+# Selector attribute -> (node, plugin list param, Nav2's default list).
+NAV2_SELECTOR_PLUGINS = {
+    'default_controller': (
+        'controller_server', 'controller_plugins', ['FollowPath']),
+    'default_goal_checker': (
+        'controller_server', 'goal_checker_plugins', ['goal_checker']),
+    'default_progress_checker': (
+        'controller_server', 'progress_checker_plugins',
+        ['progress_checker']),
+    'default_planner': (
+        'planner_server', 'planner_plugins', ['GridBased']),
+}
+
+
+@pytest.mark.parametrize('tree', NAV2_DEFAULT_BTS)
+def test_nav2_bt_selector_defaults_exist(tree):
+    # An unknown name makes the server reject every goal of that tree and
+    # the tree loops through its recoveries.
+    try:
+        share = get_package_share_directory('nav2_bt_navigator')
+    except PackageNotFoundError:
+        pytest.skip('nav2_bt_navigator not installed, the default behavior '
+                    'trees are not available')
+    root = ET.parse(os.path.join(share, 'behavior_trees', tree)).getroot()
+
+    selected = [(attribute, element.get(attribute))
+                for element in root.iter() if element.tag.endswith('Selector')
+                for attribute in NAV2_SELECTOR_PLUGINS
+                if attribute in element.attrib]
+
+    assert selected
+    for attribute, name in selected:
+        node, param, default = NAV2_SELECTOR_PLUGINS[attribute]
+        assert name in nav2_params(node).get(param, default), \
+            f'{tree}: {attribute}="{name}" not in {node} {param}'
 
 
 def test_nav2_controller_period_well_below_cmd_vel_timeout():
