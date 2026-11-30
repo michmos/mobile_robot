@@ -3,8 +3,8 @@
 
 [Unit]
 Description=Setup ros2 and launch mobile_robot
-After=network-online.target
-Wants=network-online.target
+After=network-online.target zenoh_router.service
+Wants=network-online.target zenoh_router.service
 # Defines how often we can fail in a given time before
 # we abort
 StartLimitIntervalSec=90
@@ -13,6 +13,9 @@ StartLimitBurst=5
 [Service]
 Type=simple
 User=mypi
+Environment=RMW_IMPLEMENTATION=rmw_zenoh_cpp
+# writable cwd, the RViz slam_toolbox panel saves maps relative to it
+WorkingDirectory=~
 ExecStart=/home/mypi/start_robot.sh
 # ros2 launch exits with code 0 after a shutdown, so on-failure would not restart
 Restart=always

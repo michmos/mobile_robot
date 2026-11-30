@@ -5,6 +5,12 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+# GCC on ARM notes a C++17 ABI change from GCC 10.1 for std::pair arguments and
+# return values; everything is built with one compiler, so it doesn't apply
+if(CMAKE_COMPILER_IS_GNUCXX AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm")
+  add_compile_options(-Wno-psabi)
+endif()
+
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # find dependencies
@@ -23,6 +29,7 @@ find_package(tf2 REQUIRED)
 add_library(${PROJECT_NAME} SHARED
   src/mobile_robot_controller.cpp
   src/kinematics.cpp
+  src/speed_limiter.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -88,6 +95,9 @@ if(BUILD_TESTING)
   ament_add_gtest(test_kinematics test/test_kinematics.cpp)
   target_link_libraries(test_kinematics ${PROJECT_NAME})
 
+  ament_add_gtest(test_speed_limiter test/test_speed_limiter.cpp)
+  target_link_libraries(test_speed_limiter ${PROJECT_NAME})
+
   find_package(ament_cmake_gmock REQUIRED)
   find_package(ament_cmake_ros REQUIRED)
   find_package(controller_manager REQUIRED)
@@ -112,6 +122,12 @@ if(BUILD_TESTING)
 
   ament_add_ros_isolated_gtest(test_cmd_vel_timeout test/test_cmd_vel_timeout.cpp)
   target_link_libraries(test_cmd_vel_timeout
+    ${PROJECT_NAME}
+    ${lifecycle_msgs_TARGETS}
+  )
+
+  ament_add_ros_isolated_gtest(test_acceleration_limits test/test_acceleration_limits.cpp)
+  target_link_libraries(test_acceleration_limits
     ${PROJECT_NAME}
     ${lifecycle_msgs_TARGETS}
   )
