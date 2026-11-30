@@ -62,7 +62,7 @@ Pi and laptop use `rmw_zenoh_cpp` instead of Fast DDS: over Wi-Fi, Fast DDS mult
 
 The Pi's router is `zenoh_router.service`, `mobile_robot.service` sets `RMW_IMPLEMENTATION` itself. Interactive shells (`ros2` CLI, RViz) need `RMW_IMPLEMENTATION=rmw_zenoh_cpp` in the shell rc on both machines, processes with a different RMW don't see the robot.
 
-The laptop router needs the Pi's mDNS name (e.g. `somePi.local`) or an IP with a DHCP reservation, an ssh config alias does not resolve outside ssh:
+The laptop router needs the Pi's mDNS name (e.g. `somePi.local`) or an IP with a DHCP reservation:
 ```bash
 pi_setup/zenoh_router_laptop.sh somePi.local   # keep it running in its own terminal
 ```

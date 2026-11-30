@@ -3,7 +3,6 @@
 # Keep it running while ROS 2 tools (RViz, ros2 CLI) run with
 # RMW_IMPLEMENTATION=rmw_zenoh_cpp.
 # Usage: zenoh_router_laptop.sh <pi-host>   e.g. somePi.local or a reserved IP
-# (an ssh config alias does not resolve here).
 
 set -euo pipefail
 
