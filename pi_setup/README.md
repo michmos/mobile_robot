@@ -1,26 +1,29 @@
 # Raspberry Pi setup
-Files to start the robot automatically on boot. Run everything on the Pi.
+Files to start the robot automatically on boot and to connect the laptop to it over Zenoh. Run everything on the Pi unless noted otherwise.
 
 | File | Install location | Purpose |
 |------|------------------|---------|
 | `udev.d/99-esp32.rules` | `/etc/udev/rules.d/` | Stable `/dev/esp32` name for the ESP32 (CH340, `1a86:7523`) |
 | `start_robot.sh` | `/home/mypi/` | Updates, builds and launches the code, called from mobile_robot.service |
-| `systemd/mobile_robot.service` | `/etc/systemd/system/` | Runs `/home/mypi/start_robot.sh` on boot, restarts on failure |
+| `systemd/mobile_robot.service` | `/etc/systemd/system/` | Runs `/home/mypi/start_robot.sh` on boot with `RMW_IMPLEMENTATION=rmw_zenoh_cpp`, restarts on failure |
+| `systemd/zenoh_router.service` | `/etc/systemd/system/` | Zenoh router (`rmw_zenohd`) on port 7447, runs independently of the robot |
+| `zenoh_router_laptop.sh` | laptop, run from the repo | Laptop Zenoh router connected to the Pi's router |
 
 ## Install
 Follow these instructions to setup the automatic on boot launch - only needs to be done once
 ```bash
 cd pi_setup
 sudo cp udev.d/99-esp32.rules /etc/udev/rules.d/
-sudo cp systemd/mobile_robot.service /etc/systemd/system/
+sudo cp systemd/mobile_robot.service systemd/zenoh_router.service /etc/systemd/system/
 
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 ls -l /dev/esp32                      # should point to ttyUSB0
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now mobile_robot
+sudo systemctl enable --now zenoh_router mobile_robot
 ```
+For the Zenoh part (package, shell rc) see "ROS 2 over Zenoh" below, do it before enabling the units.
 
 ## Code updates on start
 On every (re)start `start_robot.sh` gets the latest code before it launches:
@@ -34,7 +37,7 @@ The branch is `BRANCH=dev` at the top of the script, switch it to `main` once `m
 
 ## Prerequisites
 - `/home/mypi/start_robot.sh` exists, is executable and ends with `exec ros2 launch ...` so signals reach the launch
-- ROS 2 kilted (`/opt/ros/kilted`), `git`, `colcon` and `vcs` (`python3-vcstool`) are installed, the build dependencies are installed (rosdep)
+- ROS 2 kilted (`/opt/ros/kilted`), `git`, `colcon`, `vcs` (`python3-vcstool`) and `ros-kilted-rmw-zenoh-cpp` are installed, the build dependencies are installed (rosdep)
 - `src/xv_11_driver` is missing or a clone of `michmos/xv_11_driver`: `vcs import` refuses to touch a clone of another URL (e.g. upstream `mjstn/xv_11_driver`), move it out of `src/` once
 - user `mypi` is in the `dialout` group
 - `serial_port` in `mobile_robot_nodes/description/ros2_control.xacro` is `/dev/esp32`
@@ -45,6 +48,7 @@ The branch is `BRANCH=dev` at the top of the script, switch it to `main` once `m
 sudo systemctl stop mobile_robot          # before manual launches (serial port)
 sudo systemctl restart mobile_robot
 journalctl -u mobile_robot -f             # logs
+journalctl -u zenoh_router -f             # router logs
 journalctl -u mobile_robot -p err --since "10 min ago"  # errors only
 sudo systemctl reset-failed mobile_robot  # after the restart limit was hit
 ```
@@ -52,3 +56,55 @@ sudo systemctl reset-failed mobile_robot  # after the restart limit was hit
 The service gives up after 5 starts within 90 s (`StartLimit*` in the unit).
 
 The launch also ends (and the service restarts it) when the ESP32 hardware component leaves the `active` state at runtime, e.g. after a failed handshake: the `hardware_watchdog` node exits then, see "Hardware watchdog" in `OVERVIEW.md`. `ros2 launch` exits with code 0 in that case, hence `Restart=always`.
+
+## ROS 2 over Zenoh
+Pi and laptop use `rmw_zenoh_cpp` instead of Fast DDS: over Wi-Fi, Fast DDS multicast discovery collapses once Nav2 and RViz run (SSH drops, RViz goals never reach the Pi). Every ROS 2 process connects to the Zenoh router on its own machine (`tcp/localhost:7447`), and the laptop's router connects to the Pi's router. Without a local router, ROS 2 processes don't see each other. CI and the launch tests stay on Fast DDS.
+
+The Pi's router is `zenoh_router.service`, `mobile_robot.service` sets `RMW_IMPLEMENTATION` itself. Interactive shells (`ros2` CLI, RViz) need `RMW_IMPLEMENTATION=rmw_zenoh_cpp` in the shell rc on both machines, processes with a different RMW don't see the robot.
+
+The laptop router needs the Pi's mDNS name (e.g. `somePi.local`) or an IP with a DHCP reservation:
+```bash
+pi_setup/zenoh_router_laptop.sh somePi.local   # keep it running in its own terminal
+```
+
+### Setup checklist
+On the Pi (user shell is zsh):
+```bash
+sudo apt update && sudo apt install ros-kilted-rmw-zenoh-cpp
+source /opt/ros/kilted/setup.zsh                  # re-source, else libzenohc.so is not found
+echo 'export RMW_IMPLEMENTATION=rmw_zenoh_cpp' >> ~/.zshrc
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+
+cd ~/robot_ws/src/mobile_robot/pi_setup          # checkout that contains zenoh_router.service
+sudo cp systemd/zenoh_router.service systemd/mobile_robot.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now zenoh_router
+sudo systemctl restart mobile_robot
+ros2 daemon stop                                   # the daemon still runs with the old RMW
+
+systemctl status zenoh_router mobile_robot         # both active
+ros2 topic list                                    # robot topics, e.g. /scan, /odom
+```
+
+On the dev machine/laptop (`~/.bashrc` or `~/.zshrc`, `setup.bash` or `setup.zsh` matching the shell):
+```bash
+sudo apt update && sudo apt install ros-kilted-rmw-zenoh-cpp
+source /opt/ros/kilted/setup.bash                 # re-source, else libzenohc.so is not found
+echo 'export RMW_IMPLEMENTATION=rmw_zenoh_cpp' >> ~/.bashrc
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+ros2 daemon stop
+
+getent hosts somePi.local                          # must print the Pi's IP
+pi_setup/zenoh_router_laptop.sh somePi.local       # terminal 1, keep running
+
+# terminal 2 (new shell, so the rc changes apply)
+ros2 topic list                                    # shows the Pi's topics
+ros2 topic echo /odom --once
+# start RViz with the Nav2 setup, send a "Nav2 Goal": the robot drives,
+# journalctl -u mobile_robot -f on the Pi shows bt_navigator accepting the goal
+```
+
+### Troubleshooting
+- `libzenohc.so: cannot open shared object file`: the shell was sourced before the package was installed. Re-source `/opt/ros/kilted/setup.bash` (`setup.zsh`) or open a new shell; the library is in `/opt/ros/kilted/opt/zenoh_cpp_vendor/lib`.
+- No topics from the other machine: check `getent hosts somePi.local` on the laptop, that both routers run (`systemctl status zenoh_router` on the Pi, the script on the laptop) and that `echo $RMW_IMPLEMENTATION` is `rmw_zenoh_cpp` in every shell. After switching the RMW, `ros2 daemon stop`.
+- ROS 2 processes log that they can't connect to a Zenoh router: no router runs on this machine.
