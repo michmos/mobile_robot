@@ -1,0 +1,18 @@
+# Runs the Zenoh router (rmw_zenoh_cpp) that the ROS 2 processes on the Pi
+# connect to and the laptop's router connects to.
+# Separate from mobile_robot.service so it keeps running across robot restarts.
+
+[Unit]
+Description=Zenoh router for ROS 2 (rmw_zenoh_cpp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mypi
+ExecStart=/bin/bash -c 'source /opt/ros/kilted/setup.bash && exec ros2 run rmw_zenoh_cpp rmw_zenohd'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
