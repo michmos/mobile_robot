@@ -6,7 +6,8 @@ Only the launch descriptions are built, no node is started.
 
 import os
 
-from launch.actions import IncludeLaunchDescription
+from launch.actions import IncludeLaunchDescription, RegisterEventHandler
+from launch.events.process import ProcessExited
 from launch.utilities import perform_substitutions
 from launch_helpers import (CONFIG_DIR, context_with_defaults,
                             declared_defaults, LAUNCH_DIR, load_module,
@@ -64,6 +65,7 @@ def test_lifecycle_manager_activates_every_server(nav2_nodes):
     _, values = node_params(context, nodes['lifecycle_manager_navigation'])
 
     assert values['autostart'] is True
+    assert values['bond_timeout'] >= 20.0
     assert sorted(values['node_names']) == sorted(NAV2_SERVERS)
 
 
@@ -96,9 +98,24 @@ def test_use_sim_time_is_passed_to_nav2(nav2_launch):
 
 # mobile_robot_launch.py nav argument
 
-def nav2_includes(context, actions):
-    includes = []
+def spawner_exit(actions, returncode):
+    spawner = next(a for a in actions
+                   if isinstance(a, Node) and a.node_executable == 'spawner')
+    return ProcessExited(action=spawner, name='spawner', cmd=[], cwd=None,
+                         env=None, pid=1, returncode=returncode)
+
+
+def nav2_includes(context, actions, spawner_returncode=0):
+    """nav2_launch.py includes, also those started after the spawner exits."""
+    event = spawner_exit(actions, spawner_returncode)
+    started = []
     for action in actions:
+        if isinstance(action, RegisterEventHandler):
+            handler = action.event_handler
+            if handler.matches(event):
+                started += handler.handle(event, context) or []
+    includes = []
+    for action in actions + started:
         if not isinstance(action, IncludeLaunchDescription):
             continue
         source = action.launch_description_source
@@ -134,6 +151,22 @@ def test_robot_launch_nav_includes_nav2_launch(robot_launch, slam):
     assert {k: perform_substitutions(context, [v])
             for k, v in includes[0].launch_arguments} == {
         'use_sim_time': 'true'}
+
+
+def test_robot_launch_nav_waits_for_spawner(robot_launch):
+    # Nav2's costmaps need odom -> base_link from the activated controller
+    context, actions = run(robot_launch, slam='mapping', nav='true')
+
+    handlers = [a for a in actions if isinstance(a, RegisterEventHandler)]
+    assert nav2_includes(context, [a for a in actions
+                                   if a not in handlers]) == []
+    assert len(nav2_includes(context, actions, spawner_returncode=0)) == 1
+
+
+def test_robot_launch_nav_not_started_when_spawner_fails(robot_launch):
+    context, actions = run(robot_launch, slam='mapping', nav='true')
+
+    assert nav2_includes(context, actions, spawner_returncode=1) == []
 
 
 def test_robot_launch_nav_without_slam_fails(robot_launch):

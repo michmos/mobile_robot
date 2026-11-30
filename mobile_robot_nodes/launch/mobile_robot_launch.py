@@ -3,8 +3,9 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
-                            OpaqueFunction, Shutdown)
+                            OpaqueFunction, RegisterEventHandler, Shutdown)
 from launch.conditions import IfCondition, UnlessCondition
+from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EqualsSubstitution, LaunchConfiguration
 from launch_ros.actions import Node
@@ -96,6 +97,27 @@ def launch_setup(context):
         get_package_share_directory('mobile_robot'),
         'launch', 'nav2_launch.py')
 
+    # One spawner for all controllers, activated in the listed order.
+    # Separate spawners run one after the other (they share a lock
+    # file), and each one's first service call can lose its response
+    # (discovery race), so the stalls would add up.
+    # --service-call-timeout: retry a lost response after 5 s instead
+    # of the default 10 s. Not lower than the spawner's 5 s
+    # --switch-timeout, so a slow activation isn't sent a second time.
+    spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=['joint_state_broadcaster', 'mobile_robot_controller',
+                   '--service-call-timeout', '5.0'],
+        output='screen',
+    )
+    nav2 = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(nav2_launch),
+        launch_arguments={
+            'use_sim_time': LaunchConfiguration('use_sim_time'),
+        }.items(),
+    )
+
     return [
         Node(
             package='robot_state_publisher',
@@ -120,20 +142,7 @@ def launch_setup(context):
             output='both',
             on_exit=Shutdown(reason='hardware_watchdog exited'),
         ),
-        # One spawner for all controllers, activated in the listed order.
-        # Separate spawners run one after the other (they share a lock
-        # file), and each one's first service call can lose its response
-        # (discovery race), so the stalls would add up.
-        # --service-call-timeout: retry a lost response after 5 s instead
-        # of the default 10 s. Not lower than the spawner's 5 s
-        # --switch-timeout, so a slow activation isn't sent a second time.
-        Node(
-            package='controller_manager',
-            executable='spawner',
-            arguments=['joint_state_broadcaster', 'mobile_robot_controller',
-                       '--service-call-timeout', '5.0'],
-            output='screen',
-        ),
+        spawner,
         Node(
             package='twist_mux',
             executable='twist_mux',
@@ -167,11 +176,19 @@ def launch_setup(context):
             condition=UnlessCondition(
                 EqualsSubstitution(LaunchConfiguration('slam'), 'off')),
         ),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(nav2_launch),
-            launch_arguments={
-                'use_sim_time': LaunchConfiguration('use_sim_time'),
-            }.items(),
+        # Nav2 starts only once the controllers are active: its costmaps
+        # need odom -> base_link, and its startup load on the Pi slows
+        # discovery enough that the spawner loses all its responses
+        RegisterEventHandler(
+            OnProcessExit(target_action=spawner,
+                          on_exit=start_after_success(nav2)),
             condition=IfCondition(LaunchConfiguration('nav')),
         ),
     ]
+
+
+def start_after_success(action):
+    """Return an OnProcessExit callback starting action on exit code 0."""
+    def on_exit(event, context):
+        return [action] if event.returncode == 0 else []
+    return on_exit

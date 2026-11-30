@@ -54,6 +54,9 @@ def generate_launch_description():
             parameters=[{
                 'use_sim_time': use_sim_time,
                 'autostart': True,
+                # default 4 s: on the Pi, discovery during startup can take
+                # longer and the bringup is aborted
+                'bond_timeout': 20.0,
                 'node_names': [name for _, name in NAV2_NODES],
             }],
             output='screen',
